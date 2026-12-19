@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Eigenfaces</title>
+    <style>
+      body {
+        margin: 0;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0 1em;
+        padding: 1em;
+        border-bottom: 1px solid;
+      }
+      .intro {
+        flex: 1 1 20em;
+      }
+      .logo {
+        width: 512px;
+        max-width: 100%;
+        height: auto;
+      }
+      .app {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(17em, 22em);
+      }
+      aside {
+        grid-column: 2;
+        grid-row: 1;
+        box-sizing: border-box;
+        padding: 0 1em 1em;
+        border-left: 1px solid;
+        position: sticky;
+        top: 0;
+        align-self: start;
+        max-height: 100vh;
+        overflow-y: auto;
+      }
+      main {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+        padding: 0 1em 1em;
+      }
+      @media (max-width: 45em) {
+        .app {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        aside,
+        main {
+          grid-column: auto;
+          grid-row: auto;
+        }
+        aside {
+          position: static;
+          max-height: none;
+          border-left: none;
+          border-bottom: 1px solid;
+        }
+      }
+      input,
+      button {
+        max-width: 100%;
+      }
+      figure {
+        display: inline-block;
+        vertical-align: top;
+        margin: 0 1em 1em 0;
+        text-align: center;
+        overflow-wrap: anywhere;
+      }
+      canvas {
+        display: block;
+        box-sizing: border-box;
+        width: 100%;
+        height: auto;
+        image-rendering: pixelated;
+        border: 1px solid;
+      }
+      #staleNotice {
+        border: 1px dashed;
+        padding: 0.5em;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="intro">
+        <h1>pigenfaces</h1>
+        ...eigenfaces but like the famous math number and also I made it in
+        python.
+        <p>
+          Simple
+          <a
+            href="https://direct.mit.edu/jocn/article/3/1/71/3025/Eigenfaces-for-Recognition"
+            >eigenfaces</a
+          >
+          (Turk and Pentland, 1991) demo. Everything runs in your browser, so
+          your images are never uploaded. <br />
+          <sub>
+            Part of my Math 342: Applied Linear Algebra Project.
+            <a href="static/slides.pdf">Read</a> the slides.
+            <a href="https://github.com/Anaya-Koirala/pigenfaces">Check out</a>
+            the code</sub
+          >
+        </p>
+      </div>
+      <img class="logo" src="static/logo.png" alt="pigenfaces logo" />
+    </header>
+
+    <div class="app">
+      <aside>
+        <p id="pythonStatus">
+          <i>Loading Python... The first visit can take a few seconds.</i>
+        </p>
+        <h3>1. Training images</h3>
+        <p><small>Each image counts as one person.</small></p>
+        <p>
+          <label
+            >Folder:<br /><input
+              id="folder"
+              type="file"
+              webkitdirectory
+              multiple
+          /></label>
+        </p>
+        <p>or</p>
+        <p>
+          <label>Images:<br /><input id="images" type="file" multiple /></label>
+        </p>
+        <p id="chosenInfo"><i>No images chosen yet.</i></p>
+
+        <h3>2. Settings</h3>
+        <p>
+          <label
+            >Image size N:<br /><input
+              id="imageSize"
+              type="number"
+              min="1"
+              step="1"
+              value="64" /></label
+          ><br />
+          <small
+            >Every image is scaled to N &times; N pixels. Smaller is
+            faster.</small
+          >
+        </p>
+        <p>
+          <label
+            >Number of eigenfaces M&prime;:<br /><input
+              id="numEigenfaces"
+              type="number"
+              min="1"
+              step="1"
+              value="14" /></label
+          ><br />
+          <small id="eigenfacesHint">Choose training images first.</small>
+        </p>
+
+        <p><button id="train" disabled>Loading Python...</button></p>
+        <p id="trainNote"></p>
+
+        <h3>3. Recognize</h3>
+        <p>
+          <label
+            >Image to recognize:<br /><input id="input" type="file" disabled
+          /></label>
+        </p>
+        <p><small id="inputHint">Train first.</small></p>
+      </aside>
+
+      <main>
+        <h2>Mean face and eigenfaces</h2>
+        <p id="staleNotice" hidden></p>
+        <p id="trainSummary">
+          <i
+            >Choose training images in the controls and press Train. The mean
+            face and eigenfaces will appear here.</i
+          >
+        </p>
+        <div id="faces"></div>
+        <details id="facesHelp" hidden>
+          <summary>What am I looking at?</summary>
+          <p>
+            The <b>mean face</b> is the average of all training images. The
+            <b>eigenfaces</b> are orthonormal eigenvectors each giving the "line
+            of best fit" in decreasing order of "importance". Every face is
+            described by how much of each eigenface it contains.
+          </p>
+        </details>
+
+        <h2>Recognition</h2>
+        <p id="classifyStatus">
+          <i
+            >After training, pick an image under Recognize to see its closest
+            match here.</i
+          >
+        </p>
+        <div id="results"></div>
+        <details id="resultHelp" hidden>
+          <summary>What do the numbers mean?</summary>
+          <p>
+            The <b>distance</b> measures how different the image is from its
+            match. 0 means identical, and smaller means more alike. If the image
+            can't be described well by the eigenfaces, it is probably not a
+            face, and the result says so.
+          </p>
+        </details>
+      </main>
+    </div>
+
+    <script>
+      const IMG_FORMATS = [
+        ".pgm",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".bmp",
+        ".gif",
+        ".tif",
+        ".tiff",
+        ".webp",
+      ];
+      const FACE_SIZE = 128;
+      const RESULT_SIZE = 192;
+
+      const pythonStatus = document.getElementById("pythonStatus");
+      const folderInput = document.getElementById("folder");
+      const imagesInput = document.getElementById("images");
+      const chosenInfo = document.getElementById("chosenInfo");
+      const imageSizeInput = document.getElementById("imageSize");
+      const numEigenfacesInput = document.getElementById("numEigenfaces");
+      const eigenfacesHint = document.getElementById("eigenfacesHint");
+      const trainButton = document.getElementById("train");
+      const trainNote = document.getElementById("trainNote");
+      const imageInput = document.getElementById("input");
+      const inputHint = document.getElementById("inputHint");
+      const staleNotice = document.getElementById("staleNotice");
+      const trainSummary = document.getElementById("trainSummary");
+      const facesDiv = document.getElementById("faces");
+      const facesHelp = document.getElementById("facesHelp");
+      const classifyStatus = document.getElementById("classifyStatus");
+      const resultsDiv = document.getElementById("results");
+      const resultHelp = document.getElementById("resultHelp");
+
+      imagesInput.accept = "image/*," + IMG_FORMATS.join(",");
+      imageInput.accept = "image/*," + IMG_FORMATS.join(",");
+
+      let pythonReady = false;
+      let busy = false;
+      let lastAction = null;
+      let trainingFiles = [];
+      let selectionVersion = 0;
+      let requestedSettings = null;
+      let trainedSettings = null;
+      let inputBuffer = null;
+      let pendingClassify = false;
+
+      const worker = new Worker("worker.js");
+
+      function setText(element, message, isError = false) {
+        element.textContent = isError ? `Error: ${message}` : message;
+      }
+
+      function getSettings() {
+        const img_size = Number(imageSizeInput.value);
+        const num_eigenfaces = Number(numEigenfacesInput.value);
+        const numImages_M = trainingFiles.length;
+        const maxEigenfaces = Math.min(img_size * img_size, numImages_M - 1);
+
+        let problem = null;
+        if (numImages_M < 2) {
+          problem = "Choose at least 2 training images.";
+        } else if (!Number.isInteger(img_size) || img_size < 1) {
+          problem = "N must be a whole number of at least 1.";
+        } else if (
+          !Number.isInteger(num_eigenfaces) ||
+          num_eigenfaces < 1 ||
+          num_eigenfaces > maxEigenfaces
+        ) {
+          problem = `M′ must be a whole number from 1 to ${maxEigenfaces}.`;
+        }
+
+        return {
+          img_size,
+          num_eigenfaces,
+          numImages_M,
+          maxEigenfaces,
+          selectionVersion,
+          problem,
+        };
+      }
+
+      function changesSinceTraining(settings) {
+        const changes = [];
+        if (trainedSettings === null) {
+          return changes;
+        }
+        if (settings.selectionVersion !== trainedSettings.selectionVersion) {
+          changes.push("training images");
+        }
+        if (settings.img_size !== trainedSettings.img_size) {
+          changes.push(
+            `N (${trainedSettings.img_size} → ${imageSizeInput.value || "empty"})`,
+          );
+        }
+        if (settings.num_eigenfaces !== trainedSettings.num_eigenfaces) {
+          changes.push(
+            `M′ (${trainedSettings.num_eigenfaces} → ${numEigenfacesInput.value || "empty"})`,
+          );
+        }
+        return changes;
+      }
+
+      function updateControls() {
+        const settings = getSettings();
+        const changes = changesSinceTraining(settings);
+        const trained = trainedSettings !== null;
+
+        if (settings.numImages_M < 2) {
+          eigenfacesHint.textContent = "Choose training images first.";
+        } else if (
+          Number.isInteger(settings.img_size) &&
+          settings.img_size >= 1
+        ) {
+          numEigenfacesInput.max = settings.maxEigenfaces;
+          eigenfacesHint.textContent = `From 1 to ${settings.maxEigenfaces}. More keeps more detail but takes longer.`;
+        }
+
+        if (!pythonReady) {
+          trainButton.textContent = "Loading Python...";
+          trainButton.disabled = true;
+        } else if (busy && lastAction === "train") {
+          trainButton.textContent = "Training...";
+          trainButton.disabled = true;
+        } else if (settings.problem) {
+          trainButton.textContent = trained ? "Retrain" : "Train";
+          trainButton.disabled = true;
+          setText(trainNote, settings.problem);
+        } else if (!trained) {
+          trainButton.textContent = `Train on ${settings.numImages_M} images`;
+          trainButton.disabled = busy;
+          setText(trainNote, "");
+        } else if (changes.length === 0) {
+          trainButton.textContent = "Up to date ✓";
+          trainButton.disabled = true;
+          setText(trainNote, "Change the images or settings to train again.");
+        } else {
+          trainButton.textContent = `Retrain on ${settings.numImages_M} images`;
+          trainButton.disabled = busy;
+          setText(
+            trainNote,
+            `Changed since last training: ${changes.join(", ")}.`,
+          );
+        }
+
+        staleNotice.hidden = !trained || changes.length === 0;
+        if (trained) {
+          staleNotice.textContent =
+            "These results are from the last training " +
+            `(N = ${trainedSettings.img_size}, M′ = ${trainedSettings.num_eigenfaces}). ` +
+            "Press Retrain in the controls to update them.";
+        }
+
+        imageInput.disabled = !trained;
+        inputHint.textContent = trained
+          ? "The result appears in the main area."
+          : "Train first.";
+      }
+
+      function isImage(name) {
+        const dot = name.lastIndexOf(".");
+        return dot >= 0 && IMG_FORMATS.includes(name.slice(dot).toLowerCase());
+      }
+
+      function relativePath(file) {
+        const path = file.webkitRelativePath || file.name;
+        const slash = path.indexOf("/");
+        return slash >= 0 ? path.slice(slash + 1) : path;
+      }
+
+      function uniquePath(path, usedPaths) {
+        if (!usedPaths.has(path)) {
+          return path;
+        }
+
+        const dot = path.lastIndexOf(".");
+        const stem = path.slice(0, dot);
+        const ext = path.slice(dot);
+        let count = 2;
+        while (usedPaths.has(`${stem} (${count})${ext}`)) {
+          count++;
+        }
+        return `${stem} (${count})${ext}`;
+      }
+
+      function drawFace(pixels, img_size, caption, displaySize) {
+        const canvas = document.createElement("canvas");
+        canvas.width = img_size;
+        canvas.height = img_size;
+
+        const context = canvas.getContext("2d");
+        const imageData = context.createImageData(img_size, img_size);
+        for (let i = 0; i < img_size * img_size; i++) {
+          imageData.data[4 * i] = pixels[i];
+          imageData.data[4 * i + 1] = pixels[i];
+          imageData.data[4 * i + 2] = pixels[i];
+          imageData.data[4 * i + 3] = 255;
+        }
+        context.putImageData(imageData, 0, 0);
+
+        const figcaption = document.createElement("figcaption");
+        figcaption.textContent = caption;
+
+        const figure = document.createElement("figure");
+        figure.style.width = `${displaySize}px`;
+        figure.style.maxWidth = "100%";
+        figure.append(canvas, figcaption);
+        return figure;
+      }
+
+      function classify() {
+        lastAction = "classify";
+        busy = true;
+        updateControls();
+        setText(classifyStatus, "Comparing...");
+        worker.postMessage({ type: "classify", buffer: inputBuffer });
+      }
+
+      function chooseTrainingFiles(input, otherInput) {
+        otherInput.value = "";
+        trainingFiles = [];
+        selectionVersion++;
+        let skipped = 0;
+        for (const file of input.files) {
+          if (isImage(file.name)) {
+            trainingFiles.push(file);
+          } else {
+            skipped++;
+          }
+        }
+
+        let message = `${trainingFiles.length} images chosen.`;
+        if (skipped === 1) {
+          message += " 1 file that isn't an image was skipped.";
+        } else if (skipped > 1) {
+          message += ` ${skipped} files that aren't images were skipped.`;
+        }
+        chosenInfo.textContent = message;
+
+        const settings = getSettings();
+        if (
+          settings.numImages_M >= 2 &&
+          settings.maxEigenfaces >= 1 &&
+          settings.num_eigenfaces > settings.maxEigenfaces
+        ) {
+          numEigenfacesInput.value = settings.maxEigenfaces;
+        }
+        updateControls();
+      }
+
+      async function train() {
+        const settings = getSettings();
+        if (settings.problem || trainButton.disabled) {
+          return;
+        }
+
+        lastAction = "train";
+        busy = true;
+        requestedSettings = settings;
+        updateControls();
+        setText(trainNote, `Reading ${settings.numImages_M} images...`);
+
+        const files = [];
+        const buffers = [];
+        const usedPaths = new Set();
+        for (const file of trainingFiles) {
+          const buffer = await file.arrayBuffer();
+          const path = uniquePath(relativePath(file), usedPaths);
+          usedPaths.add(path);
+          files.push({ path: path, buffer: buffer });
+          buffers.push(buffer);
+        }
+
+        setText(trainNote, "Training...");
+        worker.postMessage(
+          {
+            type: "train",
+            files: files,
+            img_size: settings.img_size,
+            num_eigenfaces: settings.num_eigenfaces,
+          },
+          buffers,
+        );
+      }
+
+      folderInput.addEventListener("change", () =>
+        chooseTrainingFiles(folderInput, imagesInput),
+      );
+      imagesInput.addEventListener("change", () =>
+        chooseTrainingFiles(imagesInput, folderInput),
+      );
+      imageSizeInput.addEventListener("input", updateControls);
+      numEigenfacesInput.addEventListener("input", updateControls);
+      trainButton.addEventListener("click", train);
+
+      for (const numberInput of [imageSizeInput, numEigenfacesInput]) {
+        numberInput.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") {
+            train();
+          }
+        });
+      }
+
+      imageInput.addEventListener("change", async () => {
+        if (imageInput.files.length === 0) {
+          return;
+        }
+
+        inputBuffer = await imageInput.files[0].arrayBuffer();
+
+        if (busy) {
+          pendingClassify = true;
+        } else {
+          classify();
+        }
+      });
+
+      worker.onmessage = (event) => {
+        const message = event.data;
+
+        if (message.type === "status") {
+          pythonStatus.innerHTML = `<i>${message.message} The first visit can take a few seconds.</i>`;
+          return;
+        }
+
+        if (message.type === "ready") {
+          pythonReady = true;
+          pythonStatus.hidden = true;
+        }
+
+        if (message.type === "error") {
+          busy = false;
+          if (!pythonReady) {
+            setText(pythonStatus, message.message, true);
+          } else if (lastAction === "classify") {
+            setText(classifyStatus, message.message, true);
+          } else {
+            updateControls();
+            setText(trainNote, message.message, true);
+            return;
+          }
+        }
+
+        if (message.type === "trained") {
+          busy = false;
+          if (message.error) {
+            updateControls();
+            setText(trainNote, message.error, true);
+            return;
+          }
+
+          trainedSettings = requestedSettings;
+          facesDiv.replaceChildren(
+            drawFace(
+              message.meanFace,
+              message.img_size,
+              "Mean face",
+              FACE_SIZE,
+            ),
+          );
+          for (let l = 0; l < message.eigenfaces.length; l++) {
+            facesDiv.append(
+              drawFace(
+                message.eigenfaces[l],
+                message.img_size,
+                `Eigenface ${l + 1}`,
+                FACE_SIZE,
+              ),
+            );
+          }
+          facesHelp.hidden = false;
+
+          let summary =
+            `${message.count} training images, ${message.img_size} × ${message.img_size} pixels, ` +
+            `${trainedSettings.num_eigenfaces} eigenfaces.`;
+          if (trainedSettings.num_eigenfaces > message.eigenfaces.length) {
+            summary += ` Showing the first ${message.eigenfaces.length}.`;
+          }
+          setText(trainSummary, summary);
+
+          if (inputBuffer) {
+            pendingClassify = false;
+            classify();
+            return;
+          }
+          setText(
+            classifyStatus,
+            "Pick an image under Recognize in the controls.",
+          );
+        }
+
+        if (message.type === "classified") {
+          busy = false;
+          if (message.error) {
+            setText(classifyStatus, message.error, true);
+          } else {
+            resultsDiv.replaceChildren(
+              drawFace(
+                message.input,
+                message.img_size,
+                "Your image",
+                RESULT_SIZE,
+              ),
+              drawFace(
+                message.match,
+                message.img_size,
+                `Closest match: ${message.label}`,
+                RESULT_SIZE,
+              ),
+            );
+            resultHelp.hidden = false;
+
+            classifyStatus.replaceChildren();
+            const result = document.createElement("b");
+            if (message.isFace) {
+              result.textContent = `Recognized as ${message.label}`;
+              classifyStatus.append(
+                result,
+                ` (distance ${message.distance.toFixed(3)}).`,
+              );
+            } else {
+              result.textContent = "This may not be a face.";
+              classifyStatus.append(
+                result,
+                ` The closest match is ${message.label}, but the image is far from all ` +
+                  `the training faces (${message.faceSpaceDistance.toFixed(3)}, limit ${message.maxFaceSpaceDistance.toFixed(3)}).`,
+              );
+            }
+          }
+          if (pendingClassify) {
+            pendingClassify = false;
+            classify();
+            return;
+          }
+        }
+
+        updateControls();
+      };
+
+      worker.onerror = () => {
+        setText(
+          pythonStatus,
+          "Could not start Python. Serve this folder over http (for example with " +
+            "python -m http.server) instead of opening the file directly.",
+          true,
+        );
+      };
+
+      updateControls();
+    </script>
+  </body>
+</html>
