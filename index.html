@@ -89,10 +89,6 @@
       input[type="number"] {
         width: 5em;
       }
-      aside.dropping {
-        outline: 2px dashed;
-        outline-offset: -6px;
-      }
       figure {
         display: inline-block;
         vertical-align: top;
@@ -228,6 +224,7 @@
       const RESULT_SIZE = 192;
 
       const pythonStatus = document.getElementById("pythonStatus");
+      const folderInput = document.getElementById("folder");
       const imagesInput = document.getElementById("images");
       const chosenInfo = document.getElementById("chosenInfo");
       const imageSizeInput = document.getElementById("imageSize");
@@ -244,7 +241,6 @@
       const classifyStatus = document.getElementById("classifyStatus");
       const resultsDiv = document.getElementById("results");
       const resultHelp = document.getElementById("resultHelp");
-      const aside = document.querySelector("aside");
 
       imagesInput.accept = "image/*," + IMG_FORMATS.join(",");
       imageInput.accept = "image/*," + IMG_FORMATS.join(",");
@@ -376,48 +372,10 @@
         return dot >= 0 && IMG_FORMATS.includes(name.slice(dot).toLowerCase());
       }
 
-      async function readEntries(reader) {
-        return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-      }
-
-      async function collectEntry(entry, path, collected) {
-        if (entry.isFile) {
-          const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-          collected.push({ file: file, path: path + file.name });
-          return;
-        }
-
-        const reader = entry.createReader();
-        let batch = await readEntries(reader);
-        while (batch.length > 0) {
-          for (const child of batch) {
-            await collectEntry(child, child.isDirectory ? path + child.name + "/" : path, collected);
-          }
-          batch = await readEntries(reader);
-        }
-      }
-
-      async function filesFromDrop(dataTransfer) {
-        const entries = [];
-        for (const item of dataTransfer.items) {
-          const entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
-          if (entry) {
-            entries.push(entry);
-          }
-        }
-
-        const collected = [];
-        if (entries.length === 0) {
-          for (const file of dataTransfer.files) {
-            collected.push({ file: file, path: file.name });
-          }
-          return collected;
-        }
-
-        for (const entry of entries) {
-          await collectEntry(entry, "", collected);
-        }
-        return collected;
+      function relativePath(file) {
+        const path = file.webkitRelativePath || file.name;
+        const slash = path.indexOf("/");
+        return slash >= 0 ? path.slice(slash + 1) : path;
       }
 
       function uniquePath(path, usedPaths) {
@@ -468,13 +426,14 @@
         worker.postMessage({ type: "classify", buffer: inputBuffer });
       }
 
-      function setTrainingFiles(candidates) {
+      function chooseTrainingFiles(input, otherInput) {
+        otherInput.value = "";
         trainingFiles = [];
         selectionVersion++;
         let skipped = 0;
-        for (const candidate of candidates) {
-          if (isImage(candidate.file.name)) {
-            trainingFiles.push(candidate);
+        for (const file of input.files) {
+          if (isImage(file.name)) {
+            trainingFiles.push(file);
           } else {
             skipped++;
           }
@@ -514,9 +473,9 @@
         const files = [];
         const buffers = [];
         const usedPaths = new Set();
-        for (const trainingFile of trainingFiles) {
-          const buffer = await trainingFile.file.arrayBuffer();
-          const path = uniquePath(trainingFile.path, usedPaths);
+        for (const file of trainingFiles) {
+          const buffer = await file.arrayBuffer();
+          const path = uniquePath(relativePath(file), usedPaths);
           usedPaths.add(path);
           files.push({ path: path, buffer: buffer });
           buffers.push(buffer);
@@ -534,32 +493,12 @@
         );
       }
 
-      imagesInput.addEventListener("change", () => {
-        const candidates = [];
-        for (const file of imagesInput.files) {
-          candidates.push({ file: file, path: file.name });
-        }
-        setTrainingFiles(candidates);
-      });
-
-      for (const eventName of ["dragover", "drop"]) {
-        window.addEventListener(eventName, (event) => event.preventDefault());
-      }
-      aside.addEventListener("dragover", () => aside.classList.add("dropping"));
-      aside.addEventListener("dragleave", (event) => {
-        if (!aside.contains(event.relatedTarget)) {
-          aside.classList.remove("dropping");
-        }
-      });
-      aside.addEventListener("drop", async (event) => {
-        aside.classList.remove("dropping");
-        const candidates = await filesFromDrop(event.dataTransfer);
-        if (candidates.length === 0) {
-          return;
-        }
-        imagesInput.value = "";
-        setTrainingFiles(candidates);
-      });
+      folderInput.addEventListener("change", () =>
+        chooseTrainingFiles(folderInput, imagesInput),
+      );
+      imagesInput.addEventListener("change", () =>
+        chooseTrainingFiles(imagesInput, folderInput),
+      );
       imageSizeInput.addEventListener("input", updateControls);
       numEigenfacesInput.addEventListener("input", updateControls);
       trainButton.addEventListener("click", train);
