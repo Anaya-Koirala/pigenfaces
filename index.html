@@ -27,7 +27,7 @@
       }
       .app {
         display: grid;
-        grid-template-columns: minmax(0, 1fr) minmax(17em, 22em);
+        grid-template-columns: minmax(0, 1fr) minmax(20em, 26em);
       }
       aside {
         grid-column: 2;
@@ -67,6 +67,32 @@
       button {
         max-width: 100%;
       }
+      aside h3 {
+        margin: 1em 0 0.5em;
+      }
+      aside p {
+        margin: 0.5em 0;
+      }
+      .fields {
+        display: grid;
+        grid-template-columns: 8em minmax(0, 1fr);
+        gap: 0.5em;
+        align-items: center;
+        margin: 0.5em 0;
+      }
+      #train {
+        display: block;
+        width: 100%;
+        padding: 0.6em 1em;
+        font-size: 1.15em;
+      }
+      input[type="number"] {
+        width: 5em;
+      }
+      aside.dropping {
+        outline: 2px dashed;
+        outline-offset: -6px;
+      }
       figure {
         display: inline-block;
         vertical-align: top;
@@ -103,6 +129,7 @@
             <a href="static/slides.pdf">Read</a> the slides.
             <a href="https://github.com/Anaya-Koirala/pigenfaces">Check out</a> the code<br>
             Need some faces? <a href="http://www.cl.cam.ac.uk/Research/DTG/attarchive/pub/data/att_faces.zip">Download(.zip)</a> the <a href="https://www.cl.cam.ac.uk/research/dtg/attarchive/facedatabase.html">AT&T Cambridge Dataset.</a>
+            <a href="https://koirala.xyz">Check out my website!</a>
         </sub>
         </p>
       </div>
@@ -114,59 +141,34 @@
         <p id="pythonStatus">
           <i>Loading Python... The first visit can take a few seconds.</i>
         </p>
-        <h3>1. Training images</h3>
-        <p><small>Each image counts as one person.</small></p>
-        <p>
-          <label
-            >Folder:<br /><input
-              id="folder"
-              type="file"
-              webkitdirectory
-              multiple
-          /></label>
-        </p>
-        <p>or</p>
-        <p>
-          <label>Images:<br /><input id="images" type="file" multiple /></label>
-        </p>
+
+        <h3>1. Training images <small>(each image is one person)</small></h3>
+        <div class="fields">
+          <label for="folder">Folder:</label>
+          <input id="folder" type="file" webkitdirectory multiple />
+          <label for="images">or images:</label>
+          <input id="images" type="file" multiple />
+        </div>
         <p id="chosenInfo"><i>No images chosen yet.</i></p>
 
         <h3>2. Settings</h3>
-        <p>
-          <label
-            >Image size N:<br /><input
-              id="imageSize"
-              type="number"
-              min="1"
-              step="1"
-              value="64" /></label
-          ><br />
-          <small
-            >Every image is scaled to N &times; N pixels. Smaller is
-            faster.</small
-          >
-        </p>
-        <p>
-          <label
-            >Number of eigenfaces M&prime;:<br /><input
-              id="numEigenfaces"
-              type="number"
-              min="1"
-              step="1"
-              value="14" /></label
-          ><br />
-          <small id="eigenfacesHint">Choose training images first.</small>
-        </p>
+        <div class="fields">
+          <label for="imageSize">Image size N:</label>
+          <input id="imageSize" type="number" min="1" step="1" value="64" />
+          <label for="numEigenfaces">Eigenfaces M&prime;:</label>
+          <input id="numEigenfaces" type="number" min="1" step="1" value="14" />
+        </div>
+        <p><small>Images are scaled to N &times; N pixels, smaller is faster.
+          <span id="eigenfacesHint">Choose training images first.</span></small></p>
 
         <p><button id="train" disabled>Loading Python...</button></p>
         <p id="trainNote"></p>
 
         <h3>3. Recognize</h3>
-        <p>
-          <label
-            >Image to recognize:<br /><input id="input" type="file" disabled
-          /></label>
-        </p>
+        <div class="fields">
+          <label for="input">Image:</label>
+          <input id="input" type="file" disabled />
+        </div>
         <p><small id="inputHint">Train first.</small></p>
       </aside>
 
@@ -226,7 +228,6 @@
       const RESULT_SIZE = 192;
 
       const pythonStatus = document.getElementById("pythonStatus");
-      const folderInput = document.getElementById("folder");
       const imagesInput = document.getElementById("images");
       const chosenInfo = document.getElementById("chosenInfo");
       const imageSizeInput = document.getElementById("imageSize");
@@ -243,6 +244,7 @@
       const classifyStatus = document.getElementById("classifyStatus");
       const resultsDiv = document.getElementById("results");
       const resultHelp = document.getElementById("resultHelp");
+      const aside = document.querySelector("aside");
 
       imagesInput.accept = "image/*," + IMG_FORMATS.join(",");
       imageInput.accept = "image/*," + IMG_FORMATS.join(",");
@@ -374,10 +376,48 @@
         return dot >= 0 && IMG_FORMATS.includes(name.slice(dot).toLowerCase());
       }
 
-      function relativePath(file) {
-        const path = file.webkitRelativePath || file.name;
-        const slash = path.indexOf("/");
-        return slash >= 0 ? path.slice(slash + 1) : path;
+      async function readEntries(reader) {
+        return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      }
+
+      async function collectEntry(entry, path, collected) {
+        if (entry.isFile) {
+          const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+          collected.push({ file: file, path: path + file.name });
+          return;
+        }
+
+        const reader = entry.createReader();
+        let batch = await readEntries(reader);
+        while (batch.length > 0) {
+          for (const child of batch) {
+            await collectEntry(child, child.isDirectory ? path + child.name + "/" : path, collected);
+          }
+          batch = await readEntries(reader);
+        }
+      }
+
+      async function filesFromDrop(dataTransfer) {
+        const entries = [];
+        for (const item of dataTransfer.items) {
+          const entry = item.webkitGetAsEntry ? item.webkitGetAsEntry() : null;
+          if (entry) {
+            entries.push(entry);
+          }
+        }
+
+        const collected = [];
+        if (entries.length === 0) {
+          for (const file of dataTransfer.files) {
+            collected.push({ file: file, path: file.name });
+          }
+          return collected;
+        }
+
+        for (const entry of entries) {
+          await collectEntry(entry, "", collected);
+        }
+        return collected;
       }
 
       function uniquePath(path, usedPaths) {
@@ -428,14 +468,13 @@
         worker.postMessage({ type: "classify", buffer: inputBuffer });
       }
 
-      function chooseTrainingFiles(input, otherInput) {
-        otherInput.value = "";
+      function setTrainingFiles(candidates) {
         trainingFiles = [];
         selectionVersion++;
         let skipped = 0;
-        for (const file of input.files) {
-          if (isImage(file.name)) {
-            trainingFiles.push(file);
+        for (const candidate of candidates) {
+          if (isImage(candidate.file.name)) {
+            trainingFiles.push(candidate);
           } else {
             skipped++;
           }
@@ -475,9 +514,9 @@
         const files = [];
         const buffers = [];
         const usedPaths = new Set();
-        for (const file of trainingFiles) {
-          const buffer = await file.arrayBuffer();
-          const path = uniquePath(relativePath(file), usedPaths);
+        for (const trainingFile of trainingFiles) {
+          const buffer = await trainingFile.file.arrayBuffer();
+          const path = uniquePath(trainingFile.path, usedPaths);
           usedPaths.add(path);
           files.push({ path: path, buffer: buffer });
           buffers.push(buffer);
@@ -495,12 +534,32 @@
         );
       }
 
-      folderInput.addEventListener("change", () =>
-        chooseTrainingFiles(folderInput, imagesInput),
-      );
-      imagesInput.addEventListener("change", () =>
-        chooseTrainingFiles(imagesInput, folderInput),
-      );
+      imagesInput.addEventListener("change", () => {
+        const candidates = [];
+        for (const file of imagesInput.files) {
+          candidates.push({ file: file, path: file.name });
+        }
+        setTrainingFiles(candidates);
+      });
+
+      for (const eventName of ["dragover", "drop"]) {
+        window.addEventListener(eventName, (event) => event.preventDefault());
+      }
+      aside.addEventListener("dragover", () => aside.classList.add("dropping"));
+      aside.addEventListener("dragleave", (event) => {
+        if (!aside.contains(event.relatedTarget)) {
+          aside.classList.remove("dropping");
+        }
+      });
+      aside.addEventListener("drop", async (event) => {
+        aside.classList.remove("dropping");
+        const candidates = await filesFromDrop(event.dataTransfer);
+        if (candidates.length === 0) {
+          return;
+        }
+        imagesInput.value = "";
+        setTrainingFiles(candidates);
+      });
       imageSizeInput.addEventListener("input", updateControls);
       numEigenfacesInput.addEventListener("input", updateControls);
       trainButton.addEventListener("click", train);
